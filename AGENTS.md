@@ -111,7 +111,7 @@ The tray lives on its own thread (`tray.rs`) and pumps its own messages with `Pe
 
 The button right of the service button is not part of the service contract and is not configurable — its commands are hardcoded in `controller::run_update`. It updates Pi itself, not the service `settings.json` describes.
 
-- One button runs both packages' own updaters, `pi update --all` then `pi-web update`, stopping at the first non-zero exit: what the user wants is Pi up to date, not a choice between two packages. `更新完成。` is appended only when both succeed — an abort already says what happened.
+- Pi Web bundles the Pi SDK, so the standalone CLI is optional. If `cmd.exe` cannot find `pi`, log the skip and run only `pi-web update`. Otherwise run `pi update --all` first. A failed update still stops the sequence; append `更新完成。` only when all selected updates succeed.
 - An update never touches the service. It does not stop it to free the files npm is about to replace, and it does not restart anything afterwards.
 - The update button is disabled while the port is listening, and `run_update` refuses again if it is reached anyway. The running service is exactly what holds those files (npm reports `EBUSY rename` against them), so an update is only offered when the launcher does not have the service up; the tooltip states the reason. That is one layer, not the only one: `pi-web update` refuses on its own when it finds a running pi-web server in its run records. The two layers disagree about the evidence — here it is the port, there it is a record file — which is the point: each catches what the other misses.
 - An update doubles as the version check: each updater reports for itself that it was already current.

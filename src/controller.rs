@@ -390,46 +390,35 @@ fn run_update(handle: &Handle, keeper: Option<&ServiceKeeper>) {
         shared.updating = true;
     }
 
-    /*
-     * 一条命令退出码非零就停下：后面的命令更新的是另一份包，
-     * 在前一步已经出错的情况下继续跑，只会把失败的事搅成一团。
-     */
-    let mut completed = true;
-
-    for command_line in ["pi update --all", "pi-web update"] {
-        handle.lock().push_line(format!("执行：{command_line}"));
-
-        let sink = handle.clone();
-
-        let outcome = command::run_streaming(command_line, &move |line| {
-            sink.lock().push_line(line);
-        });
-
-        match outcome {
-            Ok(0) => {}
-            Ok(code) => {
-                handle.lock().push_line(format!(
-                    "更新中止：{command_line} 退出码 {code}，后面的命令不再执行。"
-                ));
-
-                completed = false;
-                break;
-            }
-            Err(error) => {
-                handle.lock().push_line(format!("更新失败：{error}"));
-
-                completed = false;
-                break;
-            }
-        }
-    }
-
-    if completed {
-        handle.lock().push_line("更新完成。".to_owned());
-    }
-
+    let result = update_packages(handle);
     let mut shared = handle.lock();
-
+    shared.push_line(result.err().unwrap_or_else(|| "更新完成。".to_owned()));
     shared.updating = false;
     shared.busy = false;
+}
+
+/// Pi Web 内置 SDK，只有独立安装了 Pi CLI 才需要先更新它。
+fn update_packages(handle: &Handle) -> Result<(), String> {
+    // 只查 cmd 能执行的文件，避免把 npm 的无扩展名脚本误认为可用的命令。
+    let detection = command::run_streaming("where.exe /q pi.cmd pi.exe pi.bat pi.com", &|_| {})
+        .map_err(|error| format!("检测 Pi CLI 失败：{error}"))?;
+
+    match detection {
+        0 => run_updater(handle, "pi update --all")?,
+        1 => handle.lock().push_line("未找到 Pi CLI，跳过 Pi 更新。".to_owned()),
+        code => return Err(format!("检测 Pi CLI 失败：where.exe 退出码 {code}。")),
+    }
+
+    run_updater(handle, "pi-web update")
+}
+
+fn run_updater(handle: &Handle, command_line: &str) -> Result<(), String> {
+    handle.lock().push_line(format!("执行：{command_line}"));
+    let code = command::run_streaming(command_line, &|line| handle.lock().push_line(line))
+        .map_err(|error| format!("更新失败：{error}"))?;
+
+    if code != 0 {
+        return Err(format!("更新中止：{command_line} 退出码 {code}。"));
+    }
+    Ok(())
 }
